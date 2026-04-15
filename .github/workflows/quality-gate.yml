@@ -1,0 +1,80 @@
+name: ShopFast · Quality Gate Pipeline
+
+on:
+  pull_request:
+    branches: [main, staging]
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - 'README.md'
+      - '.github/workflows/**'
+  push:
+    branches: [main]
+
+concurrency:
+  group: quality-gate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  qg-01-coverage-enforcement:
+    name: "QG-01 · Payment Path Coverage ≥ 95%"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: "QG-01 · Assert coverage ≥ 95% on checkout domain"
+        run: |
+          pytest tests/unit/             --cov=src/checkout             --cov-fail-under=95             --cov-report=xml             --cov-report=term-missing             -v
+
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage-report
+          path: coverage.xml
+
+  qg-02-dispatch-contract:
+    name: "QG-02 · Dispatch Requires Payment Token"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: "QG-02 · Assert dispatch contract is enforced"
+        run: |
+          pytest tests/contract/             --strict-markers             --tb=short             -v
+
+  deploy-staging:
+    name: "Deploy → Staging"
+    runs-on: ubuntu-latest
+    needs: [qg-01-coverage-enforcement, qg-02-dispatch-contract]
+    if: github.ref == 'refs/heads/main'
+    environment: staging
+    steps:
+      - name: Deploy to staging
+        run: echo "✅ Ambos os Quality Gates aprovados. Deploy em staging autorizado."
+
+  deploy-production:
+    name: "Deploy → Production"
+    runs-on: ubuntu-latest
+    needs: [deploy-staging]
+    if: github.ref == 'refs/heads/main'
+    environment: production
+    steps:
+      - name: Deploy to production
+        run: echo "✅ Staging validado. Deploy em produção autorizado."
